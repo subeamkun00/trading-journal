@@ -42,7 +42,7 @@ else:
 # ---------------- TITLE ----------------
 st.title("📊 Trading Journal PRO")
 
-# ---------------- SHOW BALANCE ----------------
+# ---------------- BALANCE ----------------
 st.metric("💵 Balance", f"{balance:.2f} $")
 
 # ---------------- DEPOSIT / WITHDRAW ----------------
@@ -89,24 +89,23 @@ with col3:
     tp = st.number_input("Take Profit", value=2010.0)
     sl = st.number_input("Stop Loss", value=1990.0)
 
-# ---------------- TIME INPUT (แก้แล้ว ไม่เด้ง) ----------------
-st.subheader("⏰ เวลาเทรด")
-
-if "entry_time" not in st.session_state:
-    st.session_state.entry_time = datetime.now().time()
-
-if "exit_time" not in st.session_state:
-    st.session_state.exit_time = datetime.now().time()
+# ---------------- TIME INPUT (พิมพ์เอง) ----------------
+st.subheader("⏰ เวลาเทรด (พิมพ์เอง เช่น 14:48)")
 
 trade_date = st.date_input("วันที่เทรด", value=date.today())
 
-col_t1, col_t2 = st.columns(2)
+entry_time_str = st.text_input("เวลาเข้า", value="09:00")
+exit_time_str = st.text_input("เวลาออก", value="10:00")
 
-with col_t1:
-    entry_time = st.time_input("เวลาเข้า", key="entry_time")
+def parse_time(t_str):
+    try:
+        return datetime.strptime(t_str.strip(), "%H:%M").time()
+    except:
+        st.error("❌ ใส่เวลาแบบนี้เท่านั้น เช่น 14:48")
+        st.stop()
 
-with col_t2:
-    exit_time = st.time_input("เวลาออก", key="exit_time")
+entry_time = parse_time(entry_time_str)
+exit_time = parse_time(exit_time_str)
 
 entry_datetime = datetime.combine(trade_date, entry_time)
 exit_datetime = datetime.combine(trade_date, exit_time)
