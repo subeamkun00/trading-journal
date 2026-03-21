@@ -1,6 +1,6 @@
 import streamlit as st
 import pandas as pd
-from datetime import datetime
+from datetime import datetime, date, time
 import calendar
 from supabase import create_client, Client
 
@@ -77,7 +77,6 @@ with col2:
 # ---------------- LOAD TRADES ----------------
 response = supabase.table("trades").select("*").eq("user_id", user).execute()
 data = response.data
-
 df = pd.DataFrame(data) if data else pd.DataFrame()
 
 # ---------------- INPUT ----------------
@@ -98,6 +97,23 @@ with col3:
     tp = st.number_input("Take Profit", value=2010.0)
     sl = st.number_input("Stop Loss", value=1990.0)
 
+# 🔥 NEW: เลือกวันและเวลา
+st.subheader("⏰ เวลาเทรด")
+
+trade_date = st.date_input("วันที่เทรด", value=date.today())
+
+col_time1, col_time2 = st.columns(2)
+
+with col_time1:
+    entry_time = st.time_input("เวลาเข้า", value=datetime.now().time())
+
+with col_time2:
+    exit_time = st.time_input("เวลาออก", value=datetime.now().time())
+
+# รวม datetime
+entry_datetime = datetime.combine(trade_date, entry_time)
+exit_datetime = datetime.combine(trade_date, exit_time)
+
 reason = st.text_area("เหตุผลที่เข้าเทรด")
 
 # ---------------- CALC ----------------
@@ -116,10 +132,9 @@ def calc_pnl(pair, order_type, lot, entry, exit_price):
 if st.button("✅ บันทึก"):
     pnl = calc_pnl(pair, order_type, lot, entry, exit_price)
 
-    # save trade
     supabase.table("trades").insert({
         "user_id": user,
-        "time": str(datetime.now()),
+        "time": str(entry_datetime),  # ใช้เวลาเข้าเป็นหลัก
         "pair": pair,
         "type": order_type,
         "lot": lot,
@@ -131,7 +146,6 @@ if st.button("✅ บันทึก"):
         "pnl": pnl
     }).execute()
 
-    # update balance
     new_balance = balance + pnl
     supabase.table("accounts").update({
         "balance": new_balance
@@ -146,20 +160,9 @@ st.subheader("📅 ประวัติการเทรด")
 if not df.empty:
     df["time"] = pd.to_datetime(df["time"])
     df["date"] = df["time"].dt.date
+    df["time_only"] = df["time"].dt.time
 
-    today = datetime.now().date()
-    today_pnl = df[df["date"] == today]["pnl"].sum()
-
-    st.metric("💰 กำไรวันนี้", f"{today_pnl:.2f} $")
-
-    def color_pnl(val):
-        if val > 0:
-            return "color: green"
-        elif val < 0:
-            return "color: red"
-        return ""
-
-    st.dataframe(df.style.applymap(color_pnl, subset=["pnl"]), use_container_width=True)
+    st.dataframe(df, use_container_width=True)
 
     # ---------------- CALENDAR ----------------
     st.subheader("📅 Calendar PnL")
@@ -197,12 +200,7 @@ if not df.empty:
                 else:
                     pnl = pnl_map.get(day, 0)
 
-                    if pnl > 0:
-                        color = "#0f5132"
-                    elif pnl < 0:
-                        color = "#842029"
-                    else:
-                        color = "#1e1e1e"
+                    color = "#0f5132" if pnl > 0 else "#842029" if pnl < 0 else "#1e1e1e"
 
                     st.markdown(f"""
                     <div style="
