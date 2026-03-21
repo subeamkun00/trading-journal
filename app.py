@@ -5,7 +5,7 @@ import calendar
 from supabase import create_client, Client
 
 # ---------------- CONFIG ----------------
-st.set_page_config(page_title="Trading Journal Pro", layout="wide")
+st.set_page_config(page_title="Trading Journal PRO", layout="wide")
 
 # ---------------- SUPABASE ----------------
 SUPABASE_URL = st.secrets["SUPABASE_URL"]
@@ -21,28 +21,64 @@ if not user:
     st.warning("กรุณาใส่ Username ก่อนใช้งาน")
     st.stop()
 
+# ---------------- LOAD BALANCE ----------------
+acc = supabase.table("accounts").select("*").eq("user_id", user).execute()
+
+if acc.data:
+    balance = acc.data[0]["balance"]
+else:
+    st.subheader("💰 ตั้งค่าเงินเริ่มต้น")
+
+    start_balance = st.number_input("ใส่เงินเริ่มต้น", value=1000.0)
+
+    if st.button("เริ่มใช้งาน"):
+        supabase.table("accounts").insert({
+            "user_id": user,
+            "balance": start_balance
+        }).execute()
+
+        st.success("สร้างบัญชีสำเร็จ")
+        st.rerun()
+
+    st.stop()
+
 # ---------------- TITLE ----------------
 st.title("📊 Trading Journal PRO")
 
-# ---------------- LOAD DATA ----------------
-response = supabase.table("trades").select("*").eq("user_id", user).execute()
-data = response.data
-
-df = pd.DataFrame(data) if data else pd.DataFrame()
-
-# ---------------- CALC BALANCE ----------------
-START_BALANCE = 1000
-
-if not df.empty:
-    balance = START_BALANCE + df["pnl"].sum()
-else:
-    balance = START_BALANCE
-
-# ---------------- TOP RIGHT ----------------
+# ---------------- TOP ----------------
 col_left, col_right = st.columns([3,1])
 
 with col_right:
     st.metric("💵 Balance", f"{balance:.2f} $")
+
+# ---------------- DEPOSIT / WITHDRAW ----------------
+st.subheader("💸 จัดการเงิน")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    deposit = st.number_input("เติมเงิน", value=0.0)
+    if st.button("➕ Deposit"):
+        new_balance = balance + deposit
+        supabase.table("accounts").update({
+            "balance": new_balance
+        }).eq("user_id", user).execute()
+        st.rerun()
+
+with col2:
+    withdraw = st.number_input("ถอนเงิน", value=0.0)
+    if st.button("➖ Withdraw"):
+        new_balance = balance - withdraw
+        supabase.table("accounts").update({
+            "balance": new_balance
+        }).eq("user_id", user).execute()
+        st.rerun()
+
+# ---------------- LOAD TRADES ----------------
+response = supabase.table("trades").select("*").eq("user_id", user).execute()
+data = response.data
+
+df = pd.DataFrame(data) if data else pd.DataFrame()
 
 # ---------------- INPUT ----------------
 st.subheader("➕ เพิ่มรายการเทรด")
@@ -64,7 +100,7 @@ with col3:
 
 reason = st.text_area("เหตุผลที่เข้าเทรด")
 
-# ---------------- CALC FUNCTION ----------------
+# ---------------- CALC ----------------
 def calc_pnl(pair, order_type, lot, entry, exit_price):
     if order_type == "Buy":
         diff = exit_price - entry
@@ -80,6 +116,7 @@ def calc_pnl(pair, order_type, lot, entry, exit_price):
 if st.button("✅ บันทึก"):
     pnl = calc_pnl(pair, order_type, lot, entry, exit_price)
 
+    # save trade
     supabase.table("trades").insert({
         "user_id": user,
         "time": str(datetime.now()),
@@ -93,6 +130,12 @@ if st.button("✅ บันทึก"):
         "reason": reason,
         "pnl": pnl
     }).execute()
+
+    # update balance
+    new_balance = balance + pnl
+    supabase.table("accounts").update({
+        "balance": new_balance
+    }).eq("user_id", user).execute()
 
     st.success(f"{order_type} | PnL = {pnl:.2f} $")
     st.rerun()
