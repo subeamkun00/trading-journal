@@ -1,6 +1,6 @@
 import streamlit as st
 import pandas as pd
-from datetime import datetime, date, time
+from datetime import datetime, date
 import calendar
 from supabase import create_client, Client
 
@@ -10,7 +10,6 @@ st.set_page_config(page_title="Trading Journal PRO", layout="wide")
 # ---------------- SUPABASE ----------------
 SUPABASE_URL = st.secrets["SUPABASE_URL"]
 SUPABASE_KEY = st.secrets["SUPABASE_KEY"]
-
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # ---------------- LOGIN ----------------
@@ -28,7 +27,6 @@ if acc.data:
     balance = acc.data[0]["balance"]
 else:
     st.subheader("💰 ตั้งค่าเงินเริ่มต้น")
-
     start_balance = st.number_input("ใส่เงินเริ่มต้น", value=1000.0)
 
     if st.button("เริ่มใช้งาน"):
@@ -36,7 +34,6 @@ else:
             "user_id": user,
             "balance": start_balance
         }).execute()
-
         st.success("สร้างบัญชีสำเร็จ")
         st.rerun()
 
@@ -45,11 +42,8 @@ else:
 # ---------------- TITLE ----------------
 st.title("📊 Trading Journal PRO")
 
-# ---------------- TOP ----------------
-col_left, col_right = st.columns([3,1])
-
-with col_right:
-    st.metric("💵 Balance", f"{balance:.2f} $")
+# ---------------- SHOW BALANCE ----------------
+st.metric("💵 Balance", f"{balance:.2f} $")
 
 # ---------------- DEPOSIT / WITHDRAW ----------------
 st.subheader("💸 จัดการเงิน")
@@ -59,18 +53,16 @@ col1, col2 = st.columns(2)
 with col1:
     deposit = st.number_input("เติมเงิน", value=0.0)
     if st.button("➕ Deposit"):
-        new_balance = balance + deposit
         supabase.table("accounts").update({
-            "balance": new_balance
+            "balance": balance + deposit
         }).eq("user_id", user).execute()
         st.rerun()
 
 with col2:
     withdraw = st.number_input("ถอนเงิน", value=0.0)
     if st.button("➖ Withdraw"):
-        new_balance = balance - withdraw
         supabase.table("accounts").update({
-            "balance": new_balance
+            "balance": balance - withdraw
         }).eq("user_id", user).execute()
         st.rerun()
 
@@ -97,20 +89,25 @@ with col3:
     tp = st.number_input("Take Profit", value=2010.0)
     sl = st.number_input("Stop Loss", value=1990.0)
 
-# 🔥 NEW: เลือกวันและเวลา
+# ---------------- TIME INPUT (แก้แล้ว ไม่เด้ง) ----------------
 st.subheader("⏰ เวลาเทรด")
+
+if "entry_time" not in st.session_state:
+    st.session_state.entry_time = datetime.now().time()
+
+if "exit_time" not in st.session_state:
+    st.session_state.exit_time = datetime.now().time()
 
 trade_date = st.date_input("วันที่เทรด", value=date.today())
 
-col_time1, col_time2 = st.columns(2)
+col_t1, col_t2 = st.columns(2)
 
-with col_time1:
-    entry_time = st.time_input("เวลาเข้า", value=datetime.now().time())
+with col_t1:
+    entry_time = st.time_input("เวลาเข้า", key="entry_time")
 
-with col_time2:
-    exit_time = st.time_input("เวลาออก", value=datetime.now().time())
+with col_t2:
+    exit_time = st.time_input("เวลาออก", key="exit_time")
 
-# รวม datetime
 entry_datetime = datetime.combine(trade_date, entry_time)
 exit_datetime = datetime.combine(trade_date, exit_time)
 
@@ -134,7 +131,8 @@ if st.button("✅ บันทึก"):
 
     supabase.table("trades").insert({
         "user_id": user,
-        "time": str(entry_datetime),  # ใช้เวลาเข้าเป็นหลัก
+        "time": str(entry_datetime),
+        "exit_time": str(exit_datetime),
         "pair": pair,
         "type": order_type,
         "lot": lot,
@@ -146,9 +144,8 @@ if st.button("✅ บันทึก"):
         "pnl": pnl
     }).execute()
 
-    new_balance = balance + pnl
     supabase.table("accounts").update({
-        "balance": new_balance
+        "balance": balance + pnl
     }).eq("user_id", user).execute()
 
     st.success(f"{order_type} | PnL = {pnl:.2f} $")
@@ -159,8 +156,11 @@ st.subheader("📅 ประวัติการเทรด")
 
 if not df.empty:
     df["time"] = pd.to_datetime(df["time"])
+    df["exit_time"] = pd.to_datetime(df["exit_time"])
+
     df["date"] = df["time"].dt.date
-    df["time_only"] = df["time"].dt.time
+    df["entry_time"] = df["time"].dt.time
+    df["exit_time_only"] = df["exit_time"].dt.time
 
     st.dataframe(df, use_container_width=True)
 
@@ -170,15 +170,8 @@ if not df.empty:
     daily = df.groupby("date")["pnl"].sum().reset_index()
     daily["date"] = pd.to_datetime(daily["date"])
 
-    selected_month = st.selectbox(
-        "เลือกเดือน",
-        sorted(daily["date"].dt.month.unique())
-    )
-
-    selected_year = st.selectbox(
-        "เลือกปี",
-        sorted(daily["date"].dt.year.unique())
-    )
+    selected_month = st.selectbox("เลือกเดือน", sorted(daily["date"].dt.month.unique()))
+    selected_year = st.selectbox("เลือกปี", sorted(daily["date"].dt.year.unique()))
 
     cal = calendar.monthcalendar(selected_year, selected_month)
 
@@ -192,34 +185,20 @@ if not df.empty:
 
     for week in cal:
         cols = st.columns(7)
-
         for i, day in enumerate(week):
             with cols[i]:
                 if day == 0:
                     st.write("")
                 else:
                     pnl = pnl_map.get(day, 0)
-
                     color = "#0f5132" if pnl > 0 else "#842029" if pnl < 0 else "#1e1e1e"
 
                     st.markdown(f"""
-                    <div style="
-                        background:{color};
-                        height:110px;
-                        border-radius:15px;
-                        padding:10px;
-                        display:flex;
-                        flex-direction:column;
-                        justify-content:space-between;
-                        align-items:center;
-                        color:white;
-                    ">
-                        <div style="font-size:20px; font-weight:bold;">
-                            {day}
-                        </div>
-                        <div style="font-size:14px;">
-                            {pnl:.2f} $
-                        </div>
+                    <div style="background:{color};height:100px;border-radius:10px;
+                    display:flex;flex-direction:column;align-items:center;
+                    justify-content:center;color:white;">
+                        <b>{day}</b>
+                        <small>{pnl:.2f}$</small>
                     </div>
                     """, unsafe_allow_html=True)
 
